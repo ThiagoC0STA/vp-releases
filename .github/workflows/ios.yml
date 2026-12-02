@@ -40,7 +40,7 @@ jobs:
   build:
     name: Build iOS e TestFlight
     # macos-latest (arm64) ficou sem máquina em 2026-12-01/02; Intel tem fila livre.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Código do venda-perfeita
@@ -64,7 +64,7 @@ jobs:
       - name: Xcode mais novo
         # A imagem Intel abre no Xcode 16.4 (Swift 6.1); os pacotes do Expo pedem Swift 6.2.
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_26.6*.app | sort -V | tail -1)
           echo "==> $X"
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
