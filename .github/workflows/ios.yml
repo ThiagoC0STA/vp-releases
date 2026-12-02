@@ -39,7 +39,8 @@ concurrency:
 jobs:
   build:
     name: Build iOS e TestFlight
-    runs-on: macos-latest
+    # macos-latest (arm64) ficou sem máquina em 2026-12-01/02; Intel tem fila livre.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - name: Código do venda-perfeita
