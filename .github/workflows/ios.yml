@@ -41,7 +41,7 @@ jobs:
     name: Build iOS e TestFlight
     # macos-latest (arm64) ficou sem máquina em 2026-12-01/02; Intel tem fila livre.
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Código do venda-perfeita
         uses: actions/checkout@v4
