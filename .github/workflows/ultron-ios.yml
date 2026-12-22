@@ -1,0 +1,97 @@
+# App do iPhone: compila e envia pro TestFlight.
+#
+# Esta é a fonte. Ela roda como .github/workflows/ultron-ios.yml no vp-releases,
+# que é público (lá o macOS é grátis) e já guarda os dados da conta Apple.
+# Mudou aqui, copia pra lá com `ci.sh publicar`.
+#
+# Sem gatilho de pull request: PR de fork nunca chega perto dos secrets. A tela
+# mostra só as linhas "==>" e "ERRO"; o log completo sobe cifrado.
+
+name: Ultron iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "archive = só compila; testflight = assina e envia"
+        type: choice
+        options: [archive, testflight]
+        default: testflight
+      version:
+        description: "Versão que aparece no TestFlight"
+        default: "1.0.0"
+      ref:
+        description: "Branch ou commit"
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultron-ios
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Código
+        uses: actions/checkout@v4
+        with:
+          repository: ThiagoC0STA/ultron
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.ULTRON_SOURCE_SSH_KEY }}
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      - name: Dependências
+        run: |
+          {
+            npm install --global corepack@latest
+            corepack enable
+            pnpm install --frozen-lockfile --filter=@t3tools/mobile...
+          } > build.log 2>&1 || { echo "ERRO a instalação falhou"; exit 1; }
+
+      - name: Build
+        env:
+          MODE: ${{ inputs.mode }}
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          BUNDLE_ID: com.ultron.mobile.teste
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.ULTRON_IOS_PROVISIONING_PROFILE }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set +e
+          bash apps/mobile/scripts/testflight/build.sh 2>&1 | tee -a build.log | grep --line-buffered -E '^(==>|ERRO)'
+          exit "${PIPESTATUS[0]}"
+
+      - name: Log cifrado
+        if: always()
+        env:
+          BUILD_LOG_KEY: ${{ secrets.BUILD_LOG_KEY }}
+        run: |
+          if [[ -f build.log && -n "$BUILD_LOG_KEY" ]]; then
+            OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+            "$OPENSSL" enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt \
+              -in build.log -out build.log.enc -pass env:BUILD_LOG_KEY
+          fi
+          rm -f build.log
+
+      - name: Sobe o log cifrado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log.enc
+          if-no-files-found: ignore
+          retention-days: 7
