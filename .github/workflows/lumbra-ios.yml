@@ -1,0 +1,85 @@
+# App do iPhone: compila e envia pro TestFlight.
+#
+# Esta é a fonte. Ela roda como .github/workflows/lumbra-ios.yml no vp-releases,
+# que é público (lá o macOS é grátis) e já guarda os dados da conta Apple.
+# Mudou aqui, copia pra lá com `ci.sh publicar`.
+#
+# Sem gatilho de pull request: PR de fork nunca chega perto dos secrets. A tela
+# mostra só as linhas "==>" e "ERRO"; o log completo sobe cifrado.
+
+name: Lumbra iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "archive = só compila; testflight = assina e envia"
+        type: choice
+        options: [archive, testflight]
+        default: testflight
+
+permissions:
+  contents: write # o código vem cifrado num rascunho de release, que só a escrita enxerga
+
+concurrency:
+  group: lumbra-ios
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Código
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_LOG_KEY: ${{ secrets.BUILD_LOG_KEY }}
+        run: |
+          gh release download lumbra-fonte --repo "$GITHUB_REPOSITORY" --pattern lumbra.enc
+          OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+          "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
+            -in lumbra.enc -out fonte.tgz -pass env:BUILD_LOG_KEY
+          tar -xzf fonte.tgz && rm -f lumbra.enc fonte.tgz
+
+      - name: Xcode mais novo
+        run: |
+          X=$(ls -d /Applications/Xcode_2*.app | grep -vi beta | sort -V | tail -1)
+          echo "==> $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build
+        env:
+          MODE: ${{ inputs.mode }}
+          BUNDLE_ID: br.lumbra.jogo
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set +e
+          bash build.sh 2>&1 | tee -a build.log | grep --line-buffered -E '^(==>|ERRO)'
+          exit "${PIPESTATUS[0]}"
+
+      - name: Log cifrado
+        if: always()
+        env:
+          BUILD_LOG_KEY: ${{ secrets.BUILD_LOG_KEY }}
+        run: |
+          if [[ -f build.log && -n "$BUILD_LOG_KEY" ]]; then
+            OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+            "$OPENSSL" enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt \
+              -in build.log -out build.log.enc -pass env:BUILD_LOG_KEY
+          fi
+          rm -f build.log
+
+      - name: Sobe o log cifrado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log.enc
+          if-no-files-found: ignore
+          retention-days: 7
