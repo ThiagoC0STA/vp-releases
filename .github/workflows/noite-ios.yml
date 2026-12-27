@@ -31,7 +31,7 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Código
@@ -44,6 +44,13 @@ jobs:
           "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
             -in fonte.enc -out fonte.tgz -pass env:BUILD_LOG_KEY
           tar -xzf fonte.tgz && rm -f fonte.enc fonte.tgz
+
+      - name: Xcode mais novo
+        run: |
+          X=$(ls -d /Applications/Xcode_2*.app | grep -vi beta | sort -V | tail -1)
+          echo "==> $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
 
       - name: Node
         uses: actions/setup-node@v4
